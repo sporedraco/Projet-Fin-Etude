@@ -1,0 +1,10 @@
+# Netlify – build et redirects SPA (React Router)
+[build]
+  command = "npm run build"
+  publish = "dist"
+
+# Toutes les routes → index.html pour le routeur React
+[[redirects]]
+  from = "/*"
+  to = "/index.html"
+  status = 200

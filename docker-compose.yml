@@ -1,0 +1,58 @@
+# Observabilité : Grafana + Loki + Promtail (Docker)
+# - Grafana : http://localhost:${GRAFANA_PORT:-3001}
+# - Loki : http://localhost:${LOKI_PORT:-3100}
+# - Promtail : collecte les logs des conteneurs → Loki (aucun port exposé)
+# Usage : docker compose up -d
+
+services:
+  loki:
+    image: grafana/loki:2.9.8
+    container_name: socialapp_loki
+    restart: unless-stopped
+    command: -config.file=/etc/loki/local-config.yaml
+    ports:
+      - "${LOKI_PORT:-3100}:3100"
+    volumes:
+      - ./monitoring/loki-config.yaml:/etc/loki/local-config.yaml:ro
+      - socialapp_loki_data:/loki
+
+  promtail:
+    image: grafana/promtail:2.9.8
+    container_name: socialapp_promtail
+    restart: unless-stopped
+    user: "0"
+    command: -config.file=/etc/promtail/config.yml
+    volumes:
+      - ./monitoring/promtail-config.yaml:/etc/promtail/config.yml:ro
+      - /var/run/docker.sock:/var/run/docker.sock:ro
+    depends_on:
+      - loki
+
+  grafana:
+    image: grafana/grafana:10.4.5
+    container_name: socialapp_grafana
+    restart: unless-stopped
+    ports:
+      - "${GRAFANA_PORT:-3001}:3000"
+    environment:
+      GF_SECURITY_ADMIN_USER: ${GRAFANA_ADMIN_USER:-admin}
+      GF_SECURITY_ADMIN_PASSWORD: ${GRAFANA_ADMIN_PASSWORD:-admin}
+      GF_USERS_ALLOW_SIGN_UP: "false"
+      GF_SERVER_ROOT_URL: ${GRAFANA_ROOT_URL:-http://localhost:${GRAFANA_PORT:-3001}}
+      GF_AUTH_ANONYMOUS_ENABLED: "false"
+      GF_AUTH_ANONYMOUS_ORG_ROLE: Viewer
+      GF_AUTH_DISABLE_LOGIN: "false"
+      GF_SECURITY_COOKIE_SECURE: ${GRAFANA_COOKIE_SECURE:-false}
+      GF_SECURITY_COOKIE_SAMESITE: ${GRAFANA_COOKIE_SAMESITE:-lax}
+      GF_LOG_MODE: ${GRAFANA_LOG_MODE:-console,file}
+      GF_LOG_LEVEL: ${GRAFANA_LOG_LEVEL:-info}
+      GF_LOG_FILE_NAME: /var/lib/grafana/log/grafana.log
+    volumes:
+      - socialapp_grafana_data:/var/lib/grafana
+      - ./monitoring/grafana/provisioning:/etc/grafana/provisioning:ro
+    depends_on:
+      - loki
+
+volumes:
+  socialapp_loki_data:
+  socialapp_grafana_data:

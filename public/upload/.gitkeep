@@ -1,0 +1,5 @@
+# Dossier pour les images uploadées.
+# En mode local, les images sont en mémoire (base64).
+# Avec un backend, les fichiers envoyés via POST /api/upload seront enregistrés
+# côté serveur dans un dossier "upload" ; ce dossier public/upload peut servir
+# de référence ou à servir des images si le build les copie ici.

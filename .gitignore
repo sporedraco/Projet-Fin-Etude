@@ -1,0 +1,23 @@
+# Dépendances
+node_modules/
+
+# Fichiers d'environnement (secrets : JWT, DB, etc.)
+.env
+.env.local
+.env.*.local
+backend/.env
+
+# Build / sortie
+dist/
+build/
+*.log
+npm-debug.log*
+
+# IDE / OS
+.idea/
+.vscode/
+.DS_Store
+Thumbs.db
+
+# Uploads (optionnel : décommenter si vous ne voulez pas versionner les fichiers uploadés)
+# backend/upload/
