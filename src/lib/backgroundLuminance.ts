@@ -3,35 +3,37 @@
  * automatiquement un thème texte/boutons lisible (clair sur fond sombre ou sombre sur fond clair).
  */
 
-/** Luminance relative sRGB (0 = noir, 1 = blanc) à partir de composantes 0-255. */
-function linearize(c: number): number {
-  const x = c / 255
-  return x <= 0.03928 ? x / 12.92 : Math.pow((x + 0.055) / 1.055, 2.4)
+/** Luminance relative sRGB (0 = noir, 1 = blanc) à partir d'une composante 0-255. */
+function linearize(channel: number): number {
+  const normalized = channel / 255
+  return normalized <= 0.03928
+    ? normalized / 12.92
+    : Math.pow((normalized + 0.055) / 1.055, 2.4)
 }
 
-function luminanceFromRgb(r: number, g: number, b: number): number {
-  return 0.2126 * linearize(r) + 0.7152 * linearize(g) + 0.0722 * linearize(b)
+function luminanceFromRgb(red: number, green: number, blue: number): number {
+  return 0.2126 * linearize(red) + 0.7152 * linearize(green) + 0.0722 * linearize(blue)
 }
 
 /**
  * Luminosité d'une couleur hex (#rgb ou #rrggbb). Retourne 0–1.
  */
 export function getLuminanceFromColor(hex: string): number {
-  const s = hex.replace(/^#/, '').trim()
-  let r: number, g: number, b: number
-  if (s.length === 3) {
-    r = parseInt(s[0] + s[0], 16)
-    g = parseInt(s[1] + s[1], 16)
-    b = parseInt(s[2] + s[2], 16)
-  } else if (s.length >= 6) {
-    r = parseInt(s.slice(0, 2), 16)
-    g = parseInt(s.slice(2, 4), 16)
-    b = parseInt(s.slice(4, 6), 16)
+  const cleanedHex = hex.replace(/^#/, '').trim()
+  let red: number, green: number, blue: number
+  if (cleanedHex.length === 3) {
+    red = parseInt(cleanedHex[0] + cleanedHex[0], 16)
+    green = parseInt(cleanedHex[1] + cleanedHex[1], 16)
+    blue = parseInt(cleanedHex[2] + cleanedHex[2], 16)
+  } else if (cleanedHex.length >= 6) {
+    red = parseInt(cleanedHex.slice(0, 2), 16)
+    green = parseInt(cleanedHex.slice(2, 4), 16)
+    blue = parseInt(cleanedHex.slice(4, 6), 16)
   } else {
     return 0.5
   }
-  if (Number.isNaN(r) || Number.isNaN(g) || Number.isNaN(b)) return 0.5
-  return luminanceFromRgb(r, g, b)
+  if (Number.isNaN(red) || Number.isNaN(green) || Number.isNaN(blue)) return 0.5
+  return luminanceFromRgb(red, green, blue)
 }
 
 /**
@@ -40,64 +42,64 @@ export function getLuminanceFromColor(hex: string): number {
  */
 export function getLuminanceFromImage(url: string): Promise<number> {
   return new Promise((resolve) => {
-    const img = new Image()
-    img.crossOrigin = 'anonymous'
+    const image = new Image()
+    image.crossOrigin = 'anonymous'
 
     const cleanup = () => {
-      img.onload = null
-      img.onerror = null
-      img.src = ''
+      image.onload = null
+      image.onerror = null
+      image.src = ''
     }
 
-    img.onerror = () => {
+    image.onerror = () => {
       cleanup()
       resolve(0.5)
     }
 
-    img.onload = () => {
+    image.onload = () => {
       try {
-        const w = img.naturalWidth
-        const h = img.naturalHeight
-        if (!w || !h) {
+        const naturalWidth = image.naturalWidth
+        const naturalHeight = image.naturalHeight
+        if (!naturalWidth || !naturalHeight) {
           cleanup()
           resolve(0.5)
           return
         }
-        const size = 32
+        const sampleSize = 32
         const canvas = document.createElement('canvas')
-        canvas.width = size
-        canvas.height = size
-        const ctx = canvas.getContext('2d')
-        if (!ctx) {
+        canvas.width = sampleSize
+        canvas.height = sampleSize
+        const context = canvas.getContext('2d')
+        if (!context) {
           cleanup()
           resolve(0.5)
           return
         }
-        ctx.drawImage(img, 0, 0, w, h, 0, 0, size, size)
-        const data = ctx.getImageData(0, 0, size, size).data
+        context.drawImage(image, 0, 0, naturalWidth, naturalHeight, 0, 0, sampleSize, sampleSize)
+        const pixels = context.getImageData(0, 0, sampleSize, sampleSize).data
         const luminances: number[] = []
-        for (let i = 0; i < data.length; i += 4) {
-          const a = data[i + 3]
-          if (a < 10) continue
-          luminances.push(luminanceFromRgb(data[i], data[i + 1], data[i + 2]))
+        for (let pixelIndex = 0; pixelIndex < pixels.length; pixelIndex += 4) {
+          const alpha = pixels[pixelIndex + 3]
+          if (alpha < 10) continue
+          luminances.push(luminanceFromRgb(pixels[pixelIndex], pixels[pixelIndex + 1], pixels[pixelIndex + 2]))
         }
         if (luminances.length === 0) {
           cleanup()
           resolve(0.5)
           return
         }
-        luminances.sort((a, b) => a - b)
-        const p70 = Math.floor(luminances.length * 0.7)
-        const L = luminances[Math.min(p70, luminances.length - 1)]
+        luminances.sort((first, second) => first - second)
+        const percentile70Index = Math.floor(luminances.length * 0.7)
+        const luminance = luminances[Math.min(percentile70Index, luminances.length - 1)]
         cleanup()
-        resolve(L)
+        resolve(luminance)
       } catch {
         cleanup()
         resolve(0.5)
       }
     }
 
-    img.src = url
+    image.src = url
   })
 }
 
@@ -108,19 +110,22 @@ export function getLuminanceFromImage(url: string): Promise<number> {
  * Retourne 'dark' | 'light' pour l’attribut data-luminance.
  */
 export async function getBackgroundLuminance(
-  bg: string,
+  background: string,
   resolveImageUrl?: (path: string) => string
 ): Promise<'dark' | 'light'> {
-  const v = String(bg).trim()
-  if (!v) return 'dark'
+  const normalizedBackground = String(background).trim()
+  if (!normalizedBackground) return 'dark'
 
-  let L: number
-  if (v.startsWith('#')) {
-    L = getLuminanceFromColor(v)
+  let luminance: number
+  if (normalizedBackground.startsWith('#')) {
+    luminance = getLuminanceFromColor(normalizedBackground)
   } else {
-    const url = v.startsWith('http') || v.startsWith('data:') ? v : (resolveImageUrl?.(v) ?? v)
-    L = await getLuminanceFromImage(url)
+    const imageUrl =
+      normalizedBackground.startsWith('http') || normalizedBackground.startsWith('data:')
+        ? normalizedBackground
+        : (resolveImageUrl?.(normalizedBackground) ?? normalizedBackground)
+    luminance = await getLuminanceFromImage(imageUrl)
   }
 
-  return L < 0.42 ? 'dark' : 'light'
+  return luminance < 0.42 ? 'dark' : 'light'
 }

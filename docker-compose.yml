@@ -1,10 +1,46 @@
-# Observabilité : Grafana + Loki + Promtail (Docker)
+# Services Docker SauccisApp
+# - MySQL : base de données (port ${MYSQL_PORT:-3306})
+# - phpMyAdmin : interface web BDD http://localhost:${PHPMYADMIN_PORT:-8080}
 # - Grafana : http://localhost:${GRAFANA_PORT:-3001}
 # - Loki : http://localhost:${LOKI_PORT:-3100}
 # - Promtail : collecte les logs des conteneurs → Loki (aucun port exposé)
 # Usage : docker compose up -d
 
 services:
+  mysql:
+    image: mysql:8.0
+    container_name: socialapp_mysql
+    restart: unless-stopped
+    environment:
+      MYSQL_ROOT_PASSWORD: ${MYSQL_ROOT_PASSWORD:-root}
+      MYSQL_DATABASE: ${DB_NAME:-socialapp}
+      MYSQL_USER: ${DB_USER:-socialapp}
+      MYSQL_PASSWORD: ${DB_PASSWORD:-socialapp}
+    ports:
+      - "${MYSQL_PORT:-3306}:3306"
+    volumes:
+      - socialapp_mysql_data:/var/lib/mysql
+      # Script de schéma exécuté au tout premier démarrage (base vide)
+      - ./scripts/init-db.sql:/docker-entrypoint-initdb.d/init-db.sql:ro
+    healthcheck:
+      test: ["CMD", "mysqladmin", "ping", "-h", "localhost", "-p${MYSQL_ROOT_PASSWORD:-root}"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+
+  phpmyadmin:
+    image: phpmyadmin:5
+    container_name: socialapp_phpmyadmin
+    restart: unless-stopped
+    environment:
+      PMA_HOST: mysql
+      PMA_PORT: 3306
+      UPLOAD_LIMIT: 64M
+    ports:
+      - "${PHPMYADMIN_PORT:-8080}:80"
+    depends_on:
+      - mysql
+
   loki:
     image: grafana/loki:2.9.8
     container_name: socialapp_loki
@@ -54,5 +90,6 @@ services:
       - loki
 
 volumes:
+  socialapp_mysql_data:
   socialapp_loki_data:
   socialapp_grafana_data:

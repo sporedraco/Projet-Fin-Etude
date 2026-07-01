@@ -12,7 +12,6 @@ import {
   ArrowLeft,
   ImageIcon,
   FileText,
-  Palette,
   MapPin,
   Calendar,
   Link as LinkIcon,
@@ -107,11 +106,8 @@ export function Profile({ posts, setPosts, profileUsername = null }: ProfileProp
   const [profileUser, setProfileUser] = useState<ProfileUser | null>(null)
   const [profileLoading, setProfileLoading] = useState(false)
   const [profileLoadError, setProfileLoadError] = useState(false)
-  const [backgroundType, setBackgroundType] = useState<'default' | 'color' | 'image'>(
-    !user?.background_preference ? 'default' : (user.background_preference.startsWith('#') ? 'color' : 'image')
-  )
-  const [backgroundColor, setBackgroundColor] = useState(
-    (user?.background_preference?.startsWith('#') ? user.background_preference : '#6366f1') as string
+  const [backgroundType, setBackgroundType] = useState<'default' | 'image'>(
+    !user?.background_preference || user.background_preference.startsWith('#') ? 'default' : 'image'
   )
   const [backgroundImageFile, setBackgroundImageFile] = useState<File | null>(null)
   const [savingBackground, setSavingBackground] = useState(false)
@@ -159,15 +155,10 @@ export function Profile({ posts, setPosts, profileUsername = null }: ProfileProp
   useEffect(() => {
     if (isSettingsOpen && user) {
       const bg = user.background_preference
-      if (!bg || !bg.trim()) {
+      if (!bg || !bg.trim() || bg.startsWith('#')) {
         setBackgroundType('default')
-        setBackgroundColor('#6366f1')
-      } else if (bg.startsWith('#')) {
-        setBackgroundType('color')
-        setBackgroundColor(bg)
       } else {
         setBackgroundType('image')
-        setBackgroundColor('#6366f1')
       }
       setBackgroundImageFile(null)
     }
@@ -717,15 +708,6 @@ export function Profile({ posts, setPosts, profileUsername = null }: ProfileProp
                   </Button>
                   <Button
                     type="button"
-                    variant={backgroundType === 'color' ? 'default' : 'outline'}
-                    size="sm"
-                    onClick={() => setBackgroundType('color')}
-                  >
-                    <Palette className="h-4 w-4 mr-1" />
-                    Couleur
-                  </Button>
-                  <Button
-                    type="button"
                     variant={backgroundType === 'image' ? 'default' : 'outline'}
                     size="sm"
                     onClick={() => setBackgroundType('image')}
@@ -734,22 +716,6 @@ export function Profile({ posts, setPosts, profileUsername = null }: ProfileProp
                     Image
                   </Button>
                 </div>
-                {backgroundType === 'color' && (
-                  <div className="flex items-center gap-2">
-                    <Label className="text-sm shrink-0">Couleur</Label>
-                    <input
-                      type="color"
-                      value={backgroundColor}
-                      onChange={(e) => setBackgroundColor(e.target.value)}
-                      className="h-10 w-14 rounded border cursor-pointer bg-transparent"
-                    />
-                    <Input
-                      value={backgroundColor}
-                      onChange={(e) => setBackgroundColor(e.target.value)}
-                      className="max-w-[120px] font-mono text-sm"
-                    />
-                  </div>
-                )}
                 {backgroundType === 'image' && (
                   <div className="space-y-1">
                     <Label htmlFor="bg-image" className="text-sm">Choisir une image</Label>
@@ -774,9 +740,7 @@ export function Profile({ posts, setPosts, profileUsername = null }: ProfileProp
                     setSavingBackground(true)
                     try {
                       let value: string | null = null
-                      if (backgroundType === 'color') {
-                        value = backgroundColor
-                      } else if (backgroundType === 'image') {
+                      if (backgroundType === 'image') {
                         if (backgroundImageFile) {
                           const form = new FormData()
                           form.append('image', backgroundImageFile)

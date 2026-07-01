@@ -4,13 +4,13 @@
  * `${base}/login/resend` deviennent `/login/resend` → 404. On ajoute donc `/api`.
  */
 export function normalizeApiBaseUrl(raw: string | undefined): string {
-  const s = (raw ?? '/api').trim()
-  let base = s.replace(/\/+$/, '')
-  if (!base) base = '/api'
-  if (/^https?:\/\//i.test(base) && !/\/api$/i.test(base)) {
-    base = `${base}/api`
+  const trimmedInput = (raw ?? '/api').trim()
+  let baseUrl = trimmedInput.replace(/\/+$/, '')
+  if (!baseUrl) baseUrl = '/api'
+  if (/^https?:\/\//i.test(baseUrl) && !/\/api$/i.test(baseUrl)) {
+    baseUrl = `${baseUrl}/api`
   }
-  return base.replace(/\/+$/, '')
+  return baseUrl.replace(/\/+$/, '')
 }
 
 export function getNormalizedApiBaseUrl(): string {
