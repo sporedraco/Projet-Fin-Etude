@@ -4,14 +4,35 @@
  */
 
 import { API_BASE } from '@/config/api'
-import type { FeedPost } from '@/types'
+import type { FeedPost, MediaItem } from '@/types'
+
+/** Normalise le champ media renvoyé par l'API (retombe sur `image` si absent). */
+export function mapMedia(raw: unknown, fallbackImage: string): MediaItem[] {
+  if (Array.isArray(raw)) {
+    const items = raw
+      .map((m): MediaItem | null => {
+        if (m && typeof m === 'object' && 'url' in m) {
+          const url = String((m as { url?: unknown }).url ?? '').trim()
+          const type = (m as { type?: unknown }).type === 'video' ? 'video' : 'image'
+          return url ? { url, type } : null
+        }
+        if (typeof m === 'string' && m.trim()) return { url: m.trim(), type: 'image' }
+        return null
+      })
+      .filter((m): m is MediaItem => m !== null)
+    if (items.length) return items
+  }
+  return fallbackImage ? [{ url: fallbackImage, type: 'image' }] : []
+}
 
 function mapPost(p: Record<string, unknown>): FeedPost {
+  const image = p.image != null && String(p.image) !== '' ? String(p.image) : ''
   return {
     id: String(p.id),
     author: String(p.author ?? ''),
     authorAvatar: String(p.authorAvatar ?? ''),
-    image: p.image != null && String(p.image) !== '' ? String(p.image) : '',
+    image,
+    media: mapMedia(p.media, image),
     caption: String(p.caption ?? ''),
     likes: Number(p.likes ?? 0),
     comments: Number(p.comments ?? 0),

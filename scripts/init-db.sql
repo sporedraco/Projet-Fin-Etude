@@ -42,6 +42,9 @@ CREATE TABLE IF NOT EXISTS post (
   id INT AUTO_INCREMENT PRIMARY KEY,
   user_id INT NOT NULL,
   image_url VARCHAR(500) NULL DEFAULT NULL,
+  -- Tableau JSON des médias de la publication : [{ "url": "/upload/...", "type": "image" | "video" }]
+  -- image_url est conservée pour la compatibilité (1re image = miniature).
+  media TEXT NULL DEFAULT NULL,
   caption TEXT NULL DEFAULT NULL,
   likes_count INT NOT NULL DEFAULT 0,
   comments_count INT NOT NULL DEFAULT 0,

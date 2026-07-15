@@ -3,7 +3,7 @@ import { toast } from 'sonner'
 import { Button } from '../ui/button'
 import { Avatar, AvatarFallback, AvatarImage } from '../ui/avatar'
 import { Card } from '../ui/card'
-import { ImageWithFallback } from '../common/ImageWithFallback'
+import { PostMedia } from './PostMedia'
 import {
   DropdownMenu,
   DropdownMenuContent,
@@ -12,7 +12,7 @@ import {
   DropdownMenuTrigger,
 } from '../ui/dropdown-menu'
 import { getImageFullUrl } from '@/services/upload'
-import type { FeedPost } from '@/types'
+import type { FeedPost, MediaItem } from '@/types'
 
 interface PostCardProps {
   post: FeedPost
@@ -40,6 +40,13 @@ export function PostCard({
   const handleAuthorClick = () => {
     if (onAuthorClick && post.author) onAuthorClick(post.author)
   }
+
+  const mediaItems: MediaItem[] =
+    post.media && post.media.length > 0
+      ? post.media
+      : post.image
+        ? [{ url: post.image, type: 'image' }]
+        : []
 
   const handleShare = () => {
     const url = window.location.href
@@ -117,15 +124,7 @@ export function PostCard({
         </DropdownMenu>
       </div>
 
-      {post.image ? (
-        <div className="relative w-full max-w-[600px] mx-auto min-w-0 overflow-hidden bg-muted" style={{ aspectRatio: '1 / 1' }}>
-          <ImageWithFallback
-            src={getImageFullUrl(post.image)}
-            alt={post.caption}
-            className="absolute inset-0 w-full h-full object-cover object-center"
-          />
-        </div>
-      ) : null}
+      {mediaItems.length > 0 ? <PostMedia media={mediaItems} alt={post.caption} /> : null}
 
       <div className="p-3 md:p-4 space-y-2 md:space-y-3 min-w-0">
         <div className="flex items-center justify-between gap-2 min-w-0">

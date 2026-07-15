@@ -18,7 +18,7 @@ import {
 } from '../ui/alert-dialog'
 import { toast } from 'sonner'
 import { useAuth } from '@/contexts/AuthContext'
-import type { FeedPost } from '@/types'
+import type { FeedPost, MediaItem, MediaType } from '@/types'
 import type { Comment } from '@/types'
 import { CommentList } from './CommentList'
 import { getImageFullUrl } from '@/services/upload'
@@ -67,7 +67,7 @@ export function Feed({ posts, setPosts, onLoginRequired, apiBase, token }: FeedP
   const { user, isAuthenticated } = useAuth()
   const [newCaption, setNewCaption] = useState('')
   const [isDialogOpen, setIsDialogOpen] = useState(false)
-  const [selectedImages, setSelectedImages] = useState<string[]>([])
+  const [selectedPreviews, setSelectedPreviews] = useState<{ url: string; type: MediaType }[]>([])
   const [selectedFiles, setSelectedFiles] = useState<File[]>([])
   const [creating, setCreating] = useState(false)
   const [postToDelete, setPostToDelete] = useState<string | null>(null)
@@ -276,17 +276,19 @@ export function Feed({ posts, setPosts, onLoginRequired, apiBase, token }: FeedP
   }
 
   const handleCreatePost = async () => {
-    const hasImage = selectedImages.length > 0 || selectedFiles.length > 0
-    if (!newCaption.trim() && !hasImage) {
-      toast.error('Ajoutez du texte ou une image')
+    const captionTrim = newCaption.trim()
+    const hasMedia = selectedFiles.length > 0
+    if (!captionTrim && !hasMedia) {
+      toast.error('Ajoutez du texte, une image ou une vidéo')
       return
     }
 
     if (apiBase && token) {
-      const file = selectedFiles[0]
-      if (file) {
-        setCreating(true)
-        try {
+      setCreating(true)
+      try {
+        // Upload de chaque fichier (image ou vidéo) puis construction du tableau de médias
+        const media: MediaItem[] = []
+        for (const file of selectedFiles) {
           const form = new FormData()
           form.append('image', file)
           const upRes = await fetch(`${apiBase}/upload`, {
@@ -294,67 +296,31 @@ export function Feed({ posts, setPosts, onLoginRequired, apiBase, token }: FeedP
             headers: { Authorization: `Bearer ${token}` },
             body: form,
           })
-          if (!upRes.ok) throw new Error('Upload échoué')
+          if (!upRes.ok) {
+            const err = await upRes.json().catch(() => ({}))
+            throw new Error((err as { error?: string }).error || 'Upload échoué')
+          }
           const { url } = await upRes.json()
-          const postRes = await fetch(`${apiBase}/posts`, {
-            method: 'POST',
-            headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
-            body: JSON.stringify({ image_url: url, caption: newCaption.trim() || null }),
-          })
-          if (!postRes.ok) {
-            const err = await postRes.json().catch(() => ({}))
-            throw new Error((err as { error?: string }).error || 'Publication échouée')
-          }
-          const created = await postRes.json()
-          const newPost: FeedPost = {
-            id: String(created.id),
-            author: created.author ?? user?.username ?? 'Mon Compte',
-            authorAvatar: created.authorAvatar ?? user?.avatar ?? '',
-            image: created.image != null && created.image !== '' ? String(created.image) : String(url),
-            caption: created.caption ?? newCaption,
-            likes: created.likes ?? 0,
-            comments: created.comments ?? 0,
-            timestamp: created.timestamp ?? "À l'instant",
-            liked: false,
-            saved: false,
-          }
-          setPosts((prev) => [newPost, ...prev])
-          setDisplayedPosts((prev) => [newPost, ...prev])
-          setNewCaption('')
-          setSelectedImages([])
-          setSelectedFiles([])
-          setIsDialogOpen(false)
-          toast.success('Publication créée !')
-        } catch (e) {
-          toast.error(e instanceof Error ? e.message : 'Erreur')
-        } finally {
-          setCreating(false)
+          media.push({ url: String(url), type: file.type.startsWith('video/') ? 'video' : 'image' })
         }
-        return
-      }
-
-      const captionTrim = newCaption.trim()
-      if (!captionTrim) {
-        toast.error('Ajoutez du texte ou une image')
-        return
-      }
-      setCreating(true)
-      try {
+        const firstImage = media.find((m) => m.type === 'image')?.url ?? media[0]?.url ?? null
         const postRes = await fetch(`${apiBase}/posts`, {
           method: 'POST',
           headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
-          body: JSON.stringify({ image_url: null, caption: captionTrim }),
+          body: JSON.stringify({ media, image_url: firstImage, caption: captionTrim || null }),
         })
         if (!postRes.ok) {
           const err = await postRes.json().catch(() => ({}))
           throw new Error((err as { error?: string }).error || 'Publication échouée')
         }
         const created = await postRes.json()
+        const createdMedia: MediaItem[] = Array.isArray(created.media) && created.media.length > 0 ? created.media : media
         const newPost: FeedPost = {
           id: String(created.id),
           author: created.author ?? user?.username ?? 'Mon Compte',
           authorAvatar: created.authorAvatar ?? user?.avatar ?? '',
-          image: created.image != null && created.image !== '' ? String(created.image) : '',
+          image: created.image != null && created.image !== '' ? String(created.image) : firstImage ?? '',
+          media: createdMedia,
           caption: created.caption ?? captionTrim,
           likes: created.likes ?? 0,
           comments: created.comments ?? 0,
@@ -364,9 +330,7 @@ export function Feed({ posts, setPosts, onLoginRequired, apiBase, token }: FeedP
         }
         setPosts((prev) => [newPost, ...prev])
         setDisplayedPosts((prev) => [newPost, ...prev])
-        setNewCaption('')
-        setSelectedImages([])
-        setSelectedFiles([])
+        resetComposer()
         setIsDialogOpen(false)
         toast.success('Publication créée !')
       } catch (e) {
@@ -377,11 +341,15 @@ export function Feed({ posts, setPosts, onLoginRequired, apiBase, token }: FeedP
       return
     }
 
+    // Mode démo (sans API) : on garde les prévisualisations locales comme médias
+    const demoMedia: MediaItem[] = selectedPreviews.map((p) => ({ url: p.url, type: p.type }))
+    const firstImage = demoMedia.find((m) => m.type === 'image')?.url ?? ''
     const newPost: FeedPost = {
       id: Date.now().toString(),
       author: user?.username ?? 'Mon Compte',
       authorAvatar: user?.avatar ?? 'https://images.unsplash.com/photo-1472099645785-5658abf4ff4e?w=100&h=100&fit=crop',
-      image: typeof selectedImages[0] === 'string' ? selectedImages[0] : '',
+      image: firstImage,
+      media: demoMedia,
       caption: newCaption,
       likes: 0,
       comments: 0,
@@ -390,9 +358,10 @@ export function Feed({ posts, setPosts, onLoginRequired, apiBase, token }: FeedP
     }
     setPosts((prev) => [newPost, ...prev])
     setDisplayedPosts((prev) => [newPost, ...prev])
-    setNewCaption('')
-    setSelectedImages([])
+    // Note : en mode démo, les URLs blob restent valides tant que l'onglet est ouvert
+    setSelectedPreviews([])
     setSelectedFiles([])
+    setNewCaption('')
     setIsDialogOpen(false)
     toast.success('Publication créée !')
   }
@@ -402,18 +371,38 @@ export function Feed({ posts, setPosts, onLoginRequired, apiBase, token }: FeedP
     if (!files) return
     const list = Array.from(files)
     setSelectedFiles((prev) => [...prev, ...list])
-    list.forEach((file) => {
-      const r = new FileReader()
-      r.onloadend = () => setSelectedImages((prev) => [...prev, r.result as string])
-      r.readAsDataURL(file)
+    const previews = list.map((file) => ({
+      url: URL.createObjectURL(file),
+      type: (file.type.startsWith('video/') ? 'video' : 'image') as MediaType,
+    }))
+    setSelectedPreviews((prev) => [...prev, ...previews])
+    // Permet de re-sélectionner le même fichier après suppression
+    e.target.value = ''
+  }
+
+  const removeSelectedMedia = (i: number) => {
+    setSelectedPreviews((prev) => {
+      const removed = prev[i]
+      if (removed) URL.revokeObjectURL(removed.url)
+      return prev.filter((_, j) => j !== i)
     })
+    setSelectedFiles((prev) => prev.filter((_, j) => j !== i))
+  }
+
+  const resetComposer = () => {
+    setSelectedPreviews((prev) => {
+      prev.forEach((p) => URL.revokeObjectURL(p.url))
+      return []
+    })
+    setSelectedFiles([])
+    setNewCaption('')
   }
 
   return (
     <div className="h-full flex flex-col">
       <div className="border-b p-3 md:p-4 flex items-center justify-between bg-background/70 backdrop-blur-md">
         <h1 className="text-title text-lg md:text-xl">Fil d&apos;actualité</h1>
-        <Dialog open={isDialogOpen} onOpenChange={(o) => { setIsDialogOpen(o); if (!o) { setNewCaption(''); setSelectedImages([]); setSelectedFiles([]) } }}>
+        <Dialog open={isDialogOpen} onOpenChange={(o) => { setIsDialogOpen(o); if (!o) resetComposer() }}>
           <Button onClick={handleNewPostClick} size="sm" className="md:size-default">
             <Plus className="mr-2 h-4 w-4" />
             <span className="hidden sm:inline">Nouvelle publication</span>
@@ -425,21 +414,25 @@ export function Feed({ posts, setPosts, onLoginRequired, apiBase, token }: FeedP
             </DialogHeader>
             <div className="space-y-4 pt-4">
               <Textarea placeholder="Quoi de neuf ?" value={newCaption} onChange={(e) => setNewCaption(e.target.value)} rows={4} />
-              {selectedImages.length > 0 && (
+              {selectedPreviews.length > 0 && (
                 <div className="grid grid-cols-2 gap-2 max-h-64 overflow-y-auto">
-                  {selectedImages.map((img, i) => (
+                  {selectedPreviews.map((media, i) => (
                     <div key={i} className="relative aspect-square rounded-lg overflow-hidden bg-muted">
-                      <img src={img} alt="" className="w-full h-full object-cover" />
-                      <Button variant="destructive" size="icon" className="absolute top-2 right-2 h-8 w-8" onClick={() => { setSelectedImages((prev) => prev.filter((_, j) => j !== i)); setSelectedFiles((prev) => prev.filter((_, j) => j !== i)) }}>
+                      {media.type === 'video' ? (
+                        <video src={media.url} className="w-full h-full object-cover bg-black" muted playsInline />
+                      ) : (
+                        <img src={media.url} alt="" className="w-full h-full object-cover" />
+                      )}
+                      <Button variant="destructive" size="icon" className="absolute top-2 right-2 h-8 w-8" onClick={() => removeSelectedMedia(i)}>
                         <X className="h-4 w-4" />
                       </Button>
                     </div>
                   ))}
                 </div>
               )}
-              <input ref={fileInputRef} type="file" accept="image/*" multiple onChange={handleImageSelect} className="hidden" />
+              <input ref={fileInputRef} type="file" accept="image/*,video/*" multiple onChange={handleImageSelect} className="hidden" />
               <Button variant="outline" className="w-full" onClick={() => fileInputRef.current?.click()}>
-                <ImageIcon className="mr-2 h-4 w-4" /> Ajouter des photos
+                <ImageIcon className="mr-2 h-4 w-4" /> Ajouter des photos / vidéos
               </Button>
               <Button onClick={handleCreatePost} className="w-full" disabled={creating}>{creating ? 'Publication...' : 'Publier'}</Button>
             </div>

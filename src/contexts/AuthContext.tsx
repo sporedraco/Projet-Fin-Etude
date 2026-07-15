@@ -49,9 +49,8 @@ export type LoginOutcome =
     }
   | {
       kind: 'failed'
-      /** Présent si l’e-mail existe : nombre de mauvais mots de passe consécutifs (API). */
-      failedAttempts?: number
-      maxFailedAttempts?: number
+      /** Identifiants invalides : e-mail inconnu OU mauvais mot de passe (message identique, anti-énumération). */
+      invalidCredentials?: boolean
       /** True si le compte vient d’être verrouillé (403). */
       accountLocked?: boolean
       /** Mot de passe correct mais e-mail pas encore confirmé (403). */
@@ -174,30 +173,23 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         }
         const errJson = (await res.json().catch(() => ({}))) as {
           error?: string
-          failedAttempts?: number
-          maxFailedAttempts?: number
           accountLocked?: boolean
           emailNotVerified?: boolean
           phoneRequiredForLogin?: boolean
         }
-        toast.error(errJson.error ?? 'Connexion impossible')
         if (errJson.phoneRequiredForLogin === true) {
+          toast.error(errJson.error ?? 'Connexion impossible')
           return { kind: 'failed', phoneRequiredForLogin: true }
         }
         if (errJson.emailNotVerified === true) {
+          toast.error(errJson.error ?? 'Connexion impossible')
           return { kind: 'failed', emailNotVerified: true }
         }
-        const fa = errJson.failedAttempts
-        const mx = errJson.maxFailedAttempts
-        if (typeof fa === 'number' && typeof mx === 'number' && mx > 0) {
-          return {
-            kind: 'failed',
-            failedAttempts: fa,
-            maxFailedAttempts: mx,
-            accountLocked: res.status === 403 || errJson.accountLocked === true,
-          }
+        if (errJson.accountLocked === true) {
+          return { kind: 'failed', accountLocked: true }
         }
-        return { kind: 'failed' }
+        // E-mail inconnu OU mauvais mot de passe : traitement strictement identique (anti-énumération).
+        return { kind: 'failed', invalidCredentials: true }
       }
       const data = (await res.json()) as unknown
       const parsed = parseLoginResponse(data)

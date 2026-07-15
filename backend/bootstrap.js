@@ -17,6 +17,19 @@ async function ensureUserCreatedAtColumn() {
   }
 }
 
+/** Plusieurs médias par publication : colonne JSON `media` (images + vidéos). */
+async function ensurePostMediaColumn() {
+  try {
+    const [cols] = await pool.execute("SHOW COLUMNS FROM post LIKE 'media'")
+    if (cols.length === 0) {
+      await pool.execute('ALTER TABLE post ADD COLUMN media TEXT NULL DEFAULT NULL AFTER image_url')
+      console.log('Migration: colonne post.media ajoutée (plusieurs images/vidéos par publication)')
+    }
+  } catch (e) {
+    console.warn('Migration post.media:', e.message)
+  }
+}
+
 /** Publications sans photo : image_url peut être NULL */
 async function ensurePostImageUrlNullable() {
   try {
@@ -33,6 +46,7 @@ async function ensurePostImageUrlNullable() {
 export async function runMigrations() {
   await ensureUserCreatedAtColumn()
   await ensurePostImageUrlNullable()
+  await ensurePostMediaColumn()
   await ensureServerIconUrlColumn()
   await ensureUserAvatarUrlColumn()
   await ensureUserRoleColumn()

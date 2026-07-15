@@ -17,6 +17,10 @@ export function mountUpload(app, upload) {
             error: `Fichier trop volumineux (maximum ${UPLOAD_MAX_MB} Mo). Réduisez la taille ou augmentez UPLOAD_MAX_MB dans backend/.env.`,
           })
         }
+        // Erreur du fileFilter (type non autorisé) : message explicite
+        if (!(err instanceof multer.MulterError) && err?.message) {
+          return res.status(400).json({ error: err.message })
+        }
         console.error('[upload]', err)
         return res.status(400).json({ error: "Envoi du fichier impossible." })
       })

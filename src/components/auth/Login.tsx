@@ -5,7 +5,7 @@ import { Input } from '../ui/input'
 import { Label } from '../ui/label'
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '../ui/tabs'
 import { toast } from 'sonner'
-import { LogIn, Shield, Smartphone } from 'lucide-react'
+import { LogIn, Shield } from 'lucide-react'
 import { validatePassword } from '@/lib/passwordValidation'
 import { getNormalizedApiBaseUrl } from '@/lib/apiBase'
 
@@ -14,17 +14,15 @@ interface LoginProps {
 }
 
 export function Login({ onClose }: LoginProps) {
-  const { login, signup, verifyLoginCode, requestPhoneLogin, resendLoginCode, resendVerificationEmail } = useAuth()
+  const { login, signup, verifyLoginCode, resendLoginCode, resendVerificationEmail } = useAuth()
 
   const [loginEmail, setLoginEmail] = useState('')
   const [loginPassword, setLoginPassword] = useState('')
-  const [loginPhone, setLoginPhone] = useState('')
-  const [loginMode, setLoginMode] = useState<'email' | 'phone'>('email')
   const [twoFactorCode, setTwoFactorCode] = useState('')
   const [twoFactorSessionId, setTwoFactorSessionId] = useState<string | null>(null)
   const [twoFactorDevHint, setTwoFactorDevHint] = useState<string | null>(null)
-  /** Origine du code : e-mail (2FA après mdp), SMS après e-mail+mdp, ou SMS (connexion téléphone seul) */
-  const [codeChannel, setCodeChannel] = useState<'email' | 'sms' | 'phone' | null>(null)
+  /** Origine du code : e-mail (2FA après mdp) ou SMS après e-mail+mdp */
+  const [codeChannel, setCodeChannel] = useState<'email' | 'sms' | null>(null)
   const [smsDelivery2fa, setSmsDelivery2fa] = useState<'sms' | 'console' | null>(null)
   /** Serveur : deuxième facteur après e-mail+mdp (pour exiger le téléphone à l’inscription) */
   const [loginSecondFactor, setLoginSecondFactor] = useState<'sms' | 'email' | 'none' | null>(null)
@@ -39,12 +37,8 @@ export function Login({ onClose }: LoginProps) {
   /** smtp = e-mail réel ; console = code seulement dans les logs du backend */
   const [emailDelivery2fa, setEmailDelivery2fa] = useState<'smtp' | 'console' | null>(null)
   const [activeTab, setActiveTab] = useState<'login' | 'signup'>('login')
-  /** Compteur de mauvais mots de passe (e-mail reconnu par l’API) — affiché sous le formulaire */
-  const [pwdAttemptHint, setPwdAttemptHint] = useState<{
-    current: number
-    max: number
-    locked: boolean
-  } | null>(null)
+  /** Erreur d’identifiants affichée sous le formulaire (message identique pour e-mail inconnu et mauvais mot de passe). */
+  const [credentialError, setCredentialError] = useState<'invalid' | 'locked' | null>(null)
   /** Inscription : en attente du clic sur le lien dans l’e-mail */
   const [signupPendingEmail, setSignupPendingEmail] = useState<string | null>(null)
   /** Connexion : mot de passe OK mais e-mail pas encore confirmé */
@@ -81,13 +75,13 @@ export function Login({ onClose }: LoginProps) {
     const outcome = await login(loginEmail.trim(), loginPassword)
     setIsLoading(false)
     if (outcome.kind === 'logged_in') {
-      setPwdAttemptHint(null)
+      setCredentialError(null)
       setLoginNeedsVerification(false)
       setPhoneMissingForSms(false)
       toast.success('Connexion réussie !')
       onClose?.()
     } else if (outcome.kind === 'need_code') {
-      setPwdAttemptHint(null)
+      setCredentialError(null)
       setLoginNeedsVerification(false)
       setPhoneMissingForSms(false)
       setTwoFactorSessionId(outcome.sessionId)
@@ -108,48 +102,24 @@ export function Login({ onClose }: LoginProps) {
         toast.success('Un code de vérification a été envoyé à votre adresse e-mail.')
       }
     } else if (outcome.kind === 'failed' && outcome.phoneRequiredForLogin) {
-      setPwdAttemptHint(null)
+      setCredentialError(null)
       setLoginNeedsVerification(false)
       setPhoneMissingForSms(true)
     } else if (outcome.kind === 'failed' && outcome.emailNotVerified) {
-      setPwdAttemptHint(null)
+      setCredentialError(null)
       setLoginNeedsVerification(true)
-    } else if (
-      outcome.kind === 'failed' &&
-      typeof outcome.failedAttempts === 'number' &&
-      typeof outcome.maxFailedAttempts === 'number'
-    ) {
+    } else if (outcome.kind === 'failed' && outcome.accountLocked) {
       setLoginNeedsVerification(false)
-      setPwdAttemptHint({
-        current: outcome.failedAttempts,
-        max: outcome.maxFailedAttempts,
-        locked: outcome.accountLocked === true,
-      })
-      // Message d’erreur déjà affiché par AuthContext (toast)
+      setCredentialError('locked')
+    } else if (outcome.kind === 'failed' && outcome.invalidCredentials) {
+      // E-mail inconnu OU mauvais mot de passe : message identique (anti-énumération)
+      setLoginNeedsVerification(false)
+      setCredentialError('invalid')
     } else {
-      setPwdAttemptHint(null)
+      setCredentialError(null)
       setLoginNeedsVerification(false)
-      // Échec sans détail (ex. e-mail inconnu) : toast déjà affiché par AuthContext
+      // Autre échec (ex. serveur injoignable) : toast déjà affiché par AuthContext
     }
-  }
-
-  const handlePhoneRequest = async (e: React.FormEvent) => {
-    e.preventDefault()
-    if (!loginPhone.trim()) {
-      toast.error('Indiquez votre numéro de téléphone')
-      return
-    }
-    setIsLoading(true)
-    const outcome = await requestPhoneLogin(loginPhone)
-    setIsLoading(false)
-    if (outcome.kind === 'need_code') {
-      setTwoFactorSessionId(outcome.sessionId)
-      setTwoFactorDevHint(outcome.devCode ?? null)
-      setCodeChannel('phone')
-      setEmailDelivery2fa(null)
-      toast.success('Un code a été envoyé par SMS (ou consultez les logs du serveur).')
-    }
-    // erreurs déjà toastées dans requestPhoneLogin
   }
 
   const handleResendCode = async () => {
@@ -175,7 +145,6 @@ export function Login({ onClose }: LoginProps) {
     setIsLoading(false)
     if (ok) {
       resetTwoFactor()
-      setLoginMode('email')
       toast.success('Connexion réussie !')
       onClose?.()
     } else {
@@ -230,13 +199,13 @@ export function Login({ onClose }: LoginProps) {
         <h2 className="text-center text-title">SauccisApp</h2>
         <p className="text-center text-caption">
           {showCodeStep
-            ? codeChannel === 'phone' || codeChannel === 'sms'
+            ? codeChannel === 'sms'
               ? 'Saisissez le code reçu par SMS'
               : 'Saisissez le code reçu par e-mail pour terminer la connexion'
             : activeTab === 'signup'
               ? loginSecondFactor === 'sms'
                 ? 'Créez votre compte : e-mail, mot de passe et téléphone (obligatoire pour le code SMS à la connexion).'
-                : 'Créez votre compte avec un e-mail et un mot de passe. Le téléphone est facultatif.'
+                : 'Créez votre compte avec un e-mail et un mot de passe.'
               : loginSecondFactor === 'sms'
                 ? 'Connexion en trois étapes : e-mail, mot de passe, puis code SMS.'
                 : 'Connectez-vous pour accéder à toutes les fonctionnalités'}
@@ -248,8 +217,7 @@ export function Login({ onClose }: LoginProps) {
         onValueChange={(v) => {
           setActiveTab(v as 'login' | 'signup')
           resetTwoFactor()
-          setLoginMode('email')
-          setPwdAttemptHint(null)
+          setCredentialError(null)
           setLoginNeedsVerification(false)
           setSignupPendingEmail(null)
           setPhoneMissingForSms(false)
@@ -316,9 +284,7 @@ export function Login({ onClose }: LoginProps) {
               <div className="rounded-lg border border-border p-3 bg-muted/30 flex gap-2 items-start">
                 <Shield className="h-5 w-5 text-primary shrink-0 mt-0.5" />
                 <div className="text-sm text-muted-foreground">
-                  {codeChannel === 'phone' ? (
-                    <>Connexion par téléphone : un code vous a été envoyé par SMS (ou dans les logs si Twilio n’est pas configuré).</>
-                  ) : codeChannel === 'sms' ? (
+                  {codeChannel === 'sms' ? (
                     <>
                       Après votre e-mail et mot de passe, un code a été envoyé par <strong>SMS</strong> au numéro enregistré sur votre
                       compte.
@@ -360,7 +326,6 @@ export function Login({ onClose }: LoginProps) {
                     className="flex-1"
                     onClick={() => {
                       resetTwoFactor()
-                      setLoginMode('email')
                     }}
                     disabled={isLoading || isResending}
                   >
@@ -381,43 +346,6 @@ export function Login({ onClose }: LoginProps) {
                 </Button>
               </div>
             </form>
-          ) : loginMode === 'phone' ? (
-            <form onSubmit={handlePhoneRequest} className="space-y-4">
-              <div className="rounded-lg border border-border p-3 bg-muted/30 flex gap-2 items-start">
-                <Smartphone className="h-5 w-5 text-primary shrink-0 mt-0.5" />
-                <p className="text-sm text-muted-foreground">
-                  Saisissez le numéro enregistré sur votre compte (ex. 06 12 34 56 78). Vous recevrez un code par SMS.
-                </p>
-              </div>
-              <div className="space-y-2">
-                <Label htmlFor="login-phone" className="text-foreground">Téléphone</Label>
-                <Input
-                  id="login-phone"
-                  type="tel"
-                  inputMode="tel"
-                  autoComplete="tel"
-                  placeholder="06 12 34 56 78"
-                  value={loginPhone}
-                  onChange={(e) => setLoginPhone(e.target.value)}
-                  disabled={isLoading}
-                  className="bg-input-background border-border text-foreground placeholder:text-muted-foreground"
-                />
-              </div>
-              <Button type="submit" className="w-full" disabled={isLoading}>
-                {isLoading ? 'Envoi...' : 'Recevoir le code par SMS'}
-              </Button>
-              <Button
-                type="button"
-                variant="ghost"
-                className="w-full"
-                onClick={() => {
-                  setLoginMode('email')
-                  setPwdAttemptHint(null)
-                }}
-              >
-                Connexion avec e-mail et mot de passe
-              </Button>
-            </form>
           ) : (
             <form onSubmit={handleLogin} className="space-y-4">
               <div className="space-y-2">
@@ -429,7 +357,7 @@ export function Login({ onClose }: LoginProps) {
                   value={loginEmail}
                   onChange={(e) => {
                     setLoginEmail(e.target.value)
-                    setPwdAttemptHint(null)
+                    setCredentialError(null)
                     setLoginNeedsVerification(false)
                     setPhoneMissingForSms(false)
                   }}
@@ -480,63 +408,15 @@ export function Login({ onClose }: LoginProps) {
                   </p>
                 </div>
               )}
-              {pwdAttemptHint && (
-                <div
-                  className={`rounded-lg border p-3 text-sm ${
-                    pwdAttemptHint.locked
-                      ? 'border-destructive/50 bg-destructive/10'
-                      : 'border-amber-500/50 bg-amber-500/10'
-                  }`}
-                  role="status"
-                >
-                  <div className="flex items-center justify-between gap-2 font-medium text-foreground">
-                    <span>
-                      Tentative {pwdAttemptHint.current} / {pwdAttemptHint.max}
-                    </span>
-                    {!pwdAttemptHint.locked && (() => {
-                      const restants = Math.max(0, pwdAttemptHint.max - pwdAttemptHint.current)
-                      const hint =
-                        restants <= 0
-                          ? 'Dernière tentative'
-                          : restants === 1
-                            ? 'Dernière tentative avant verrouillage'
-                            : `${restants} tentatives incorrectes avant verrouillage`
-                      return (
-                        <span className="text-xs font-normal text-muted-foreground">{hint}</span>
-                      )
-                    })()}
-                  </div>
-                  <div className="mt-2 h-2 rounded-full bg-muted overflow-hidden">
-                    <div
-                      className={`h-full transition-all ${
-                        pwdAttemptHint.locked ? 'bg-destructive' : 'bg-amber-500'
-                      }`}
-                      style={{
-                        width: `${Math.min(100, (pwdAttemptHint.current / pwdAttemptHint.max) * 100)}%`,
-                      }}
-                    />
-                  </div>
-                  <p className="text-xs text-muted-foreground mt-2">
-                    {pwdAttemptHint.locked
-                      ? 'Compte verrouillé : consultez l’e-mail envoyé pour réactiver le compte (ou le terminal du serveur si le SMTP n’est pas configuré).'
-                      : 'Mot de passe incorrect pour cet e-mail. Encore quelques essais avant blocage temporaire du compte.'}
-                  </p>
-                </div>
+              {credentialError && (
+                <p className="text-sm text-destructive" role="status">
+                  {credentialError === 'locked'
+                    ? 'Compte verrouillé : consultez l’e-mail envoyé pour réactiver le compte (ou le terminal du serveur si le SMTP n’est pas configuré).'
+                    : 'Email ou mot de passe incorrect'}
+                </p>
               )}
               <Button type="submit" className="w-full" disabled={isLoading}>
                 {isLoading ? 'Connexion...' : 'Se connecter'}
-              </Button>
-              <Button
-                type="button"
-                variant="outline"
-                className="w-full gap-2"
-                onClick={() => {
-                  setLoginMode('phone')
-                  setPwdAttemptHint(null)
-                }}
-              >
-                <Smartphone className="h-4 w-4" />
-                Connexion par numéro de téléphone
               </Button>
             </form>
           )}
@@ -599,27 +479,27 @@ export function Login({ onClose }: LoginProps) {
                 className="bg-input-background border-border text-foreground placeholder:text-muted-foreground"
               />
             </div>
-            <div className="space-y-2">
-              <Label htmlFor="signup-phone" className="text-foreground">
-                Téléphone {loginSecondFactor === 'sms' ? '(obligatoire)' : '(optionnel)'}
-              </Label>
-              <Input
-                id="signup-phone"
-                type="tel"
-                inputMode="tel"
-                placeholder="Ex. 06 12 34 56 78"
-                value={signupPhone}
-                onChange={(e) => setSignupPhone(e.target.value)}
-                disabled={isLoading}
-                required={loginSecondFactor === 'sms'}
-                className="bg-input-background border-border text-foreground placeholder:text-muted-foreground"
-              />
-              <p className="text-xs text-muted-foreground">
-                {loginSecondFactor === 'sms'
-                  ? 'Ce numéro recevra le code SMS après chaque connexion avec votre e-mail et mot de passe.'
-                  : 'Si vous renseignez un numéro, vous pourrez aussi utiliser l’option « Connexion par téléphone » (code SMS), en plus de l’e-mail et du mot de passe.'}
-              </p>
-            </div>
+            {loginSecondFactor === 'sms' && (
+              <div className="space-y-2">
+                <Label htmlFor="signup-phone" className="text-foreground">
+                  Téléphone (obligatoire)
+                </Label>
+                <Input
+                  id="signup-phone"
+                  type="tel"
+                  inputMode="tel"
+                  placeholder="Ex. 06 12 34 56 78"
+                  value={signupPhone}
+                  onChange={(e) => setSignupPhone(e.target.value)}
+                  disabled={isLoading}
+                  required
+                  className="bg-input-background border-border text-foreground placeholder:text-muted-foreground"
+                />
+                <p className="text-xs text-muted-foreground">
+                  Ce numéro recevra le code SMS après chaque connexion avec votre e-mail et mot de passe.
+                </p>
+              </div>
+            )}
             <div className="space-y-2">
               <Label htmlFor="signup-password" className="text-foreground">Mot de passe</Label>
               <Input

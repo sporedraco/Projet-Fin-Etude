@@ -6,7 +6,7 @@
   "description": "SauccisApp - Réseau social inspiré d'Instagram et Discord",
   "scripts": {
     "dev": "vite --port 4004",
-    "dev:all": "concurrently \"npm run dev\" \"npm run start --prefix backend\"",
+    "dev:all": "concurrently \"npm run dev\" \"npm run dev --prefix backend\"",
     "build": "tsc -b && vite build",
     "preview": "vite preview --port 4004",
     "test": "npm run test:unit && npm run test:backend:node",

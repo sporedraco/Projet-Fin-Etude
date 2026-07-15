@@ -96,13 +96,25 @@ export interface DirectMessage {
 /** Vues principales de l'application (navigation) */
 export type View = 'feed' | 'chat' | 'profile' | 'admin'
 
+/** Type d'un média de publication */
+export type MediaType = 'image' | 'video'
+
+/** Un média (image ou vidéo) d'une publication */
+export interface MediaItem {
+  /** Chemin (/upload/...) ou URL absolue */
+  url: string
+  type: MediaType
+}
+
 /** Publication telle qu'affichée dans le fil d'actualité (données formatées pour l'UI) */
 export interface FeedPost {
   id: string
   author: string
   authorAvatar: string
-  /** Chemin ou URL ; chaîne vide = publication texte seule */
+  /** Chemin ou URL de la 1re image (miniature/compatibilité) ; chaîne vide = pas d'image */
   image: string
+  /** Tous les médias de la publication (images + vidéos). Vide = publication texte seule */
+  media?: MediaItem[]
   caption: string
   likes: number
   comments: number

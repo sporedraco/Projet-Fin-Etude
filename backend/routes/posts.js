@@ -2,6 +2,47 @@ import { pool } from '../config.js'
 import { authMiddleware, optionalAuth, parsePositiveId } from '../middleware/auth.js'
 import { formatTimestamp } from '../util/format.js'
 
+/**
+ * Normalise le tableau de médias d'une publication.
+ * Retombe sur `image` (compatibilité anciennes publications sans colonne media).
+ */
+function parseMedia(rawMedia, image) {
+  let media = []
+  if (rawMedia) {
+    try {
+      const parsed = typeof rawMedia === 'string' ? JSON.parse(rawMedia) : rawMedia
+      if (Array.isArray(parsed)) {
+        media = parsed
+          .map((m) => {
+            if (m && typeof m === 'object' && m.url) {
+              return { url: String(m.url), type: m.type === 'video' ? 'video' : 'image' }
+            }
+            if (typeof m === 'string' && m.trim()) return { url: m.trim(), type: 'image' }
+            return null
+          })
+          .filter(Boolean)
+      }
+    } catch {
+      /* média illisible : on ignore et on retombe sur image */
+    }
+  }
+  if (media.length === 0 && image) media = [{ url: image, type: 'image' }]
+  return media
+}
+
+/** Nettoie le tableau de médias reçu du client (POST). Max 10 éléments. */
+function sanitizeIncomingMedia(media) {
+  if (!Array.isArray(media)) return []
+  return media
+    .map((m) => {
+      const url = m && typeof m === 'object' ? String(m.url ?? '').trim() : typeof m === 'string' ? m.trim() : ''
+      const type = m && typeof m === 'object' && m.type === 'video' ? 'video' : 'image'
+      return url ? { url, type } : null
+    })
+    .filter(Boolean)
+    .slice(0, 10)
+}
+
 function handleDbError(e, res) {
   if (e.code === 'ECONNREFUSED') {
     if (!handleDbError._logged) {
@@ -19,7 +60,7 @@ export function mountPosts(app) {
     try {
       const userId = await optionalAuth(req)
       const [rows] = await pool.execute(
-        'SELECT p.id, p.user_id, p.image_url AS image, p.caption, p.likes_count AS likes, p.comments_count AS comments, p.created_at, u.username AS author, u.avatar_url AS authorAvatar FROM post p JOIN user u ON p.user_id = u.id ORDER BY p.created_at DESC'
+        'SELECT p.id, p.user_id, p.image_url AS image, p.media, p.caption, p.likes_count AS likes, p.comments_count AS comments, p.created_at, u.username AS author, u.avatar_url AS authorAvatar FROM post p JOIN user u ON p.user_id = u.id ORDER BY p.created_at DESC'
       )
       let likedSet = new Set()
       let savedSet = new Set()
@@ -33,6 +74,7 @@ export function mountPosts(app) {
         id: String(r.id),
         user_id: r.user_id,
         image: r.image != null ? r.image : '',
+        media: parseMedia(r.media, r.image),
         caption: r.caption || '',
         likes: r.likes || 0,
         comments: r.comments || 0,
@@ -50,19 +92,29 @@ export function mountPosts(app) {
 
   app.post('/api/posts', authMiddleware, async (req, res) => {
     try {
-      const { image_url, caption } = req.body
+      const { image_url, caption, media } = req.body
       const userId = req.user.userId
       const cap = typeof caption === 'string' ? caption.trim() : ''
-      const img = image_url != null && String(image_url).trim() !== '' ? String(image_url).trim() : null
-      if (!img && !cap) {
-        return res.status(400).json({ error: 'Ajoutez un texte ou une image' })
+
+      // Médias : tableau [{ url, type }]. Compatibilité : image_url seule → 1 média image.
+      let mediaArr = sanitizeIncomingMedia(media)
+      const singleImg = image_url != null && String(image_url).trim() !== '' ? String(image_url).trim() : null
+      if (mediaArr.length === 0 && singleImg) mediaArr = [{ url: singleImg, type: 'image' }]
+
+      if (mediaArr.length === 0 && !cap) {
+        return res.status(400).json({ error: 'Ajoutez un texte, une image ou une vidéo' })
       }
+
+      // image_url conservée pour la miniature (1re image, sinon 1er média).
+      const firstImage = mediaArr.find((m) => m.type === 'image')?.url ?? mediaArr[0]?.url ?? null
+      const mediaJson = mediaArr.length ? JSON.stringify(mediaArr) : null
+
       const [rows] = await pool.execute(
-        'INSERT INTO post (user_id, image_url, caption, likes_count, comments_count) VALUES (?, ?, ?, 0, 0)',
-        [userId, img, cap || null]
+        'INSERT INTO post (user_id, image_url, media, caption, likes_count, comments_count) VALUES (?, ?, ?, ?, 0, 0)',
+        [userId, firstImage, mediaJson, cap || null]
       )
       const [postRows] = await pool.execute(
-        'SELECT p.id, p.user_id, p.image_url AS image, p.caption, p.likes_count AS likes, p.comments_count AS comments, p.created_at, u.username AS author, u.avatar_url AS authorAvatar FROM post p JOIN user u ON p.user_id = u.id WHERE p.id = ?',
+        'SELECT p.id, p.user_id, p.image_url AS image, p.media, p.caption, p.likes_count AS likes, p.comments_count AS comments, p.created_at, u.username AS author, u.avatar_url AS authorAvatar FROM post p JOIN user u ON p.user_id = u.id WHERE p.id = ?',
         [rows.insertId]
       )
       const r = postRows[0]
@@ -70,6 +122,7 @@ export function mountPosts(app) {
         id: String(r.id),
         user_id: r.user_id,
         image: r.image != null ? r.image : '',
+        media: parseMedia(r.media, r.image),
         caption: r.caption || '',
         likes: 0,
         comments: 0,

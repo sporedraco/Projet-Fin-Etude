@@ -15,6 +15,8 @@ import {
   MapPin,
   Calendar,
   Link as LinkIcon,
+  Play,
+  Layers,
 } from 'lucide-react'
 import { PostCard } from '../feed/PostCard'
 import { toast } from 'sonner'
@@ -332,23 +334,46 @@ export function Profile({ posts, setPosts, profileUsername = null }: ProfileProp
     }
     return (
       <div className="grid grid-cols-3 gap-1.5 sm:gap-2">
-        {list.map((post) => (
-          <button
-            key={post.id}
-            type="button"
-            className="aspect-square rounded-xl overflow-hidden bg-muted/40 focus:outline-none focus-visible:ring-2 focus-visible:ring-ring"
-            onClick={() => setGridPost(post)}
-          >
-            {post.image ? (
-              <img src={getImageFullUrl(post.image)} alt="" className="w-full h-full object-cover" />
-            ) : (
-              <div className="w-full h-full flex flex-col items-center justify-center gap-1 p-2 text-center text-muted-foreground">
-                <FileText className="h-8 w-8 shrink-0 opacity-70" aria-hidden />
-                <span className="text-[10px] leading-tight line-clamp-3 break-words">{post.caption || 'Texte'}</span>
-              </div>
-            )}
-          </button>
-        ))}
+        {list.map((post) => {
+          const firstMedia =
+            post.media && post.media.length > 0
+              ? post.media[0]
+              : post.image
+                ? { url: post.image, type: 'image' as const }
+                : null
+          const hasMultiple = (post.media?.length ?? 0) > 1
+          return (
+            <button
+              key={post.id}
+              type="button"
+              className="relative aspect-square rounded-xl overflow-hidden bg-muted/40 focus:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+              onClick={() => setGridPost(post)}
+            >
+              {firstMedia ? (
+                firstMedia.type === 'video' ? (
+                  <video src={getImageFullUrl(firstMedia.url)} className="w-full h-full object-cover bg-black" muted playsInline preload="metadata" />
+                ) : (
+                  <img src={getImageFullUrl(firstMedia.url)} alt="" className="w-full h-full object-cover" />
+                )
+              ) : (
+                <div className="w-full h-full flex flex-col items-center justify-center gap-1 p-2 text-center text-muted-foreground">
+                  <FileText className="h-8 w-8 shrink-0 opacity-70" aria-hidden />
+                  <span className="text-[10px] leading-tight line-clamp-3 break-words">{post.caption || 'Texte'}</span>
+                </div>
+              )}
+              {firstMedia?.type === 'video' && (
+                <span className="pointer-events-none absolute inset-0 flex items-center justify-center">
+                  <Play className="h-8 w-8 text-white drop-shadow" fill="currentColor" />
+                </span>
+              )}
+              {hasMultiple && (
+                <span className="pointer-events-none absolute top-1.5 right-1.5">
+                  <Layers className="h-4 w-4 text-white drop-shadow" />
+                </span>
+              )}
+            </button>
+          )
+        })}
       </div>
     )
   }
@@ -547,9 +572,11 @@ export function Profile({ posts, setPosts, profileUsername = null }: ProfileProp
           <div className="space-y-4 pt-4">
             {postToEdit && (
               <>
-                <div className="relative aspect-square rounded-lg overflow-hidden bg-muted">
-                  <img src={postToEdit.image} alt="Post" className="w-full h-full object-cover" />
-                </div>
+                {postToEdit.image ? (
+                  <div className="relative aspect-square rounded-lg overflow-hidden bg-muted">
+                    <img src={getImageFullUrl(postToEdit.image)} alt="Post" className="w-full h-full object-cover" />
+                  </div>
+                ) : null}
                 <Textarea
                   placeholder="Légende..."
                   value={editCaption}
@@ -566,7 +593,7 @@ export function Profile({ posts, setPosts, profileUsername = null }: ProfileProp
       </Dialog>
 
       <Dialog open={isSettingsOpen} onOpenChange={setIsSettingsOpen}>
-        <DialogContent className="panel-glass">
+        <DialogContent className="bg-popover">
           <DialogHeader>
             <DialogTitle>Paramètres du profil</DialogTitle>
             <DialogDescription>Gérez vos préférences et paramètres de compte</DialogDescription>

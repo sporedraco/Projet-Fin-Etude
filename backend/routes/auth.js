@@ -28,6 +28,12 @@ import { sendTwoFactorCode, sendAccountUnlockEmail, sendEmailVerificationEmail }
 import { normalizePhone } from '../util/phoneNormalize.js'
 import { sendSmsOtp } from '../util/sms.js'
 
+/**
+ * Hash bcrypt factice : sert à exécuter une comparaison même quand l'e-mail
+ * n'existe pas, afin d'égaliser le temps de réponse (anti-énumération par timing).
+ */
+const DUMMY_PASSWORD_HASH = bcrypt.hashSync('dummy-password-for-timing', 10)
+
 function userPayload(row) {
   const ev = row.email_verified
   const emailVerified =
@@ -318,12 +324,13 @@ export function mountAuth(app) {
         })
       }
 
-      const passwordOk = row && (await bcrypt.compare(String(password), row.password_hash))
+      // E-mail inconnu : comparaison factice pour égaliser le temps de réponse (anti-énumération par timing), même message 401
+      if (!row) {
+        await bcrypt.compare(String(password), DUMMY_PASSWORD_HASH)
+        return res.status(401).json({ error: 'Email ou mot de passe incorrect' })
+      }
+      const passwordOk = await bcrypt.compare(String(password), row.password_hash)
       if (!passwordOk) {
-        // E-mail inconnu : pas de compteur (évite énumération), même message 401
-        if (!row) {
-          return res.status(401).json({ error: 'Email ou mot de passe incorrect' })
-        }
         // Incrément atomique en base (ne pas se fier au SELECT initial — évite compteur bloqué à 0)
         try {
           await pool.execute(
@@ -379,11 +386,9 @@ export function mountAuth(app) {
           })
         }
 
-        return res.status(401).json({
-          error: 'Email ou mot de passe incorrect',
-          failedAttempts: next,
-          maxFailedAttempts: MAX_FAILED_LOGIN_ATTEMPTS,
-        })
+        // Réponse identique à celle d'un e-mail inconnu (pas de fuite du compteur → anti-énumération).
+        // Le compteur reste géré côté serveur pour le verrouillage, mais n'est pas exposé au client.
+        return res.status(401).json({ error: 'Email ou mot de passe incorrect' })
       }
 
       const emailVerified =

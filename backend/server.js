@@ -9,6 +9,8 @@ import path from 'path'
 import fs from 'fs'
 import { fileURLToPath } from 'url'
 import multer from 'multer'
+import helmet from 'helmet'
+import rateLimit from 'express-rate-limit'
 
 import { PORT, FRONTEND_URL, UPLOAD_MAX_BYTES } from './config.js'
 import { mountHealth } from './routes/health.js'
@@ -35,9 +37,29 @@ const storage = multer.diskStorage({
   destination: (_req, _file, cb) => cb(null, UPLOAD_DIR),
   filename: (_req, file, cb) => cb(null, `${Date.now()}-${Math.random().toString(36).slice(2)}${path.extname(file.originalname) || '.jpg'}`),
 })
-const upload = multer({ storage, limits: { fileSize: UPLOAD_MAX_BYTES } })
+
+/**
+ * N'accepte que de vraies images ou vidéos (empêche l'upload de .html/.svg exécutables → XSS stocké).
+ * Les vidéos servent aux publications (lecture automatique dans le fil).
+ */
+const ALLOWED_UPLOAD_MIME = new Set([
+  'image/png', 'image/jpeg', 'image/jpg', 'image/webp', 'image/gif',
+  'video/mp4', 'video/webm', 'video/ogg', 'video/quicktime',
+])
+function imageFileFilter(_req, file, cb) {
+  if (ALLOWED_UPLOAD_MIME.has(file.mimetype)) return cb(null, true)
+  cb(new Error('Type de fichier non autorisé (images : png, jpeg, webp, gif — vidéos : mp4, webm, ogg, mov)'))
+}
+const upload = multer({ storage, limits: { fileSize: UPLOAD_MAX_BYTES }, fileFilter: imageFileFilter })
 
 const app = express()
+// En-têtes de sécurité (X-Content-Type-Options, X-Frame-Options, HSTS, etc.).
+// - CSP désactivée : ce serveur ne sert que du JSON + des fichiers uploadés (le front est servi ailleurs).
+// - crossOriginResourcePolicy 'cross-origin' : autorise le front (origine différente) à charger les images de /upload.
+app.use(helmet({
+  contentSecurityPolicy: false,
+  crossOriginResourcePolicy: { policy: 'cross-origin' },
+}))
 app.use(cors({ origin: FRONTEND_URL, credentials: true }))
 app.use(express.json())
 app.use(httpRequestLogger)
@@ -50,6 +72,30 @@ app.use('/upload', express.static(UPLOAD_DIR))
 
 mountHealth(app)
 mountSetup(app)
+
+// Limitation de débit sur l'authentification : anti brute force et anti-abus (SMS/e-mails).
+const authLimiter = rateLimit({
+  windowMs: 15 * 60 * 1000, // 15 minutes
+  max: 20, // 20 requêtes / IP / fenêtre
+  standardHeaders: true,
+  legacyHeaders: false,
+  message: { error: 'Trop de tentatives. Réessayez dans quelques minutes.' },
+})
+// Couvre aussi /api/login/verify et /api/login/resend (préfixe).
+app.use('/api/login', authLimiter)
+app.use('/api/register', authLimiter)
+app.use('/api/resend-verification-email', authLimiter)
+
+// Limite plus stricte sur la connexion par téléphone : chaque requête déclenche un SMS (coût + risque de spam).
+const phoneLoginLimiter = rateLimit({
+  windowMs: 15 * 60 * 1000, // 15 minutes
+  max: 5, // 5 SMS / IP / fenêtre
+  standardHeaders: true,
+  legacyHeaders: false,
+  message: { error: 'Trop de demandes de code par SMS. Réessayez dans quelques minutes.' },
+})
+app.use('/api/auth/phone/request', phoneLoginLimiter)
+
 mountAuth(app)
 mountUsers(app)
 mountUpload(app, upload)
